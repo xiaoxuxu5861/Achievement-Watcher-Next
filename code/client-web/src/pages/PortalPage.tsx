@@ -208,9 +208,9 @@ export function PortalPage() {
           <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-aw-accent/15 text-aw-accent">
             <ShieldCheck className="h-5 w-5" />
           </div>
-          <h2 className="text-sm font-bold text-aw-text">安全防护与防批量注册</h2>
+          <h2 className="text-sm font-bold text-aw-text">账号安全与隐私保护</h2>
           <p className="text-xs leading-relaxed text-aw-muted">
-            全站零源站端口暴露（Cloudflare Tunnel），注册环节采用 Turnstile 人机校验 + 6 位邮箱一次性验证码 + 60 秒冷却与 IP 限流四层联防。
+            全站 HTTPS 加密传输，个人私有存储桶密钥由服务端加密托管；配合邮箱验证与人机安全校验，保护你的成就数据与账号安全。
           </p>
         </div>
       </section>

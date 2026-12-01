@@ -2,11 +2,9 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  CheckCircle2,
   Lock,
   Mail,
   Send,
-  ShieldCheck,
   User,
 } from 'lucide-react';
 import { TurnstileWidget } from '../components/TurnstileWidget';
@@ -68,8 +66,10 @@ export function AuthPage() {
   const [password, setPassword] = useState(initialMode === 'login' ? 'demo123456' : '');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  // 安全防刷状态
-  const [turnstileToken, setTurnstileToken] = useState<string | null>('local_dev_turnstile_token');
+  // 安全防刷状态（配置了真实 Site Key 时必须等待 Turnstile 回调，不预填占位值）
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(
+    import.meta.env.VITE_TURNSTILE_SITE_KEY ? null : 'local_dev_turnstile_token',
+  );
   const [cooldown, setCooldown] = useState(0);
   const [sendingCode, setSendingCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -389,28 +389,6 @@ export function AuthPage() {
             {submitting ? '提交中...' : mode === 'login' ? '立即登录' : '完成验证并注册'}
           </button>
         </form>
-
-        {/* 防批量注册机制透明说明 */}
-        <div className="rounded-lg border border-aw-border/30 bg-aw-sunken/60 p-3 text-[11px] text-aw-muted space-y-1">
-          <div className="flex items-center gap-1.5 font-semibold text-aw-text">
-            <ShieldCheck className="h-3.5 w-3.5 text-aw-success" />
-            五层防随机邮箱批量注册保护
-          </div>
-          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3 text-aw-accent" /> Turnstile 人机校验前置
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3 text-aw-accent" /> 主流可信邮箱后缀白名单
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3 text-aw-accent" /> 真实 IP 频控 + 全站发信熔断
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3 text-aw-accent" /> 6 位一次性码 & 60s 冷却
-            </span>
-          </div>
-        </div>
       </section>
     </div>
   );
