@@ -156,3 +156,24 @@ export interface AuthSession {
   token: string;
   user: UserProfile;
 }
+
+export type StorageProvider =
+  | 'bitiful'
+  | 'cloudflare_r2'
+  | 'aliyun_oss'
+  | 'tencent_cos'
+  | 'custom_s3';
+
+export interface UserStorageConfig {
+  configured: boolean;
+  provider: StorageProvider;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  /** 仅保存/修改时提交，查询接口永不回显明文 SecretKey */
+  hasSecretKey: boolean;
+  forcePathStyle: boolean;
+  status: 'VERIFIED' | 'UNVERIFIED' | 'ERROR';
+  lastTestedAt?: string;
+}

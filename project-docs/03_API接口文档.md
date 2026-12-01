@@ -6,9 +6,12 @@
 
 ## 1. 约定与认证方式
 
-### 1.1 Base URL
-- 本地联调：`http://localhost:8080`
-- 线上环境：`https://api.你的域名`（由 Cloudflare Tunnel 映射至甲骨文服务器后端）
+### 1.1 域名与 Base URL 规划（Cloudflare 免费 SSL 一级子域名）
+| 服务 | 线上地址 | 部署方式 |
+| --- | --- | --- |
+| Web 玩家展示端 | `https://awn.99131499.xyz` | Cloudflare Pages（`code/client-web`） |
+| 管理后台前端 | `https://awn-admin.99131499.xyz` | Cloudflare Pages（`code/admin-web`） |
+| 云端后端统一 API | `https://awn-api.99131499.xyz`（本地 `http://localhost:8080`） | 甲骨文云 + Cloudflare Tunnel |
 
 ### 1.2 统一响应信封（JSON）
 ```json
@@ -79,16 +82,51 @@
 ```
 > 后端注意：网页端登录/注册时若携带 `turnstileToken`，需向 `https://challenges.cloudflare.com/turnstile/v0/siteverify` 校验（本地开发可配开关放行 `local_dev_turnstile_token`）；移动端 App 登录不强制 Turnstile。
 
-### 2.2 玩家注册
+### 2.2 发送注册邮箱验证码（防随机邮箱批量注册核心门禁）
+- **POST** `/api/auth/send-email-code`
+- **发信服务**：Resend HTTPS API（`https://api.resend.com/emails`，走 443 端口避开甲骨文封禁 25 端口；发件人 `AW Next Cloud <noreply@99131499.xyz>`）。
+- **五层防随机邮箱批量注册策略（后端 + Redis + CF WAF）**：
+  1. **前置 Turnstile 人机校验**：请求必须携带有效一次性 `turnstileToken`，后端调用 Cloudflare `siteverify` 通过后才允许发信。
+  2. **真实 IP 频控 + 全站每日发信熔断（专防随机邮箱狂刷）**：后端读取 `CF-Connecting-IP`（防伪造 `X-Forwarded-For`）：同一 IP 无论更换多少随机邮箱，**每小时最多发 5 次验证码、每天最多成功注册 3 个账号**；Redis 维护全站每日发信计数器（上限 **90 封/天**，低于 Resend 免费 100 封/天），达到阈值自动熔断停发。
+  3. **主流可信邮箱后缀白名单（方案 A）**：仅放行 `qq.com`、`foxmail.com`、`163.com`、`126.com`、`yeah.net`、`gmail.com`、`outlook.com`、`hotmail.com`、`live.com`、`icloud.com`、`me.com`、`sina.com`、`aliyun.com` 及 `*.edu.cn` 高校邮箱，直接封堵接码平台与自建 Catch-All 随机域名。
+  4. **邮箱别名归一化**：对 Gmail 等邮箱去除 `+alias` 与本地部分点号后再判重（防同号无限变体注册）。
+  5. **单邮箱 60 秒冷却 + 5 分钟失效**：Redis 按完整地址限流 `email:cd:<normalized_email>`（60s），6 位验证码 5 分钟过期、连续输错 5 次立即作废。
+- **Body**:
+```json
+{
+  "email": "player@example.com",
+  "scene": "register",
+  "turnstileToken": "0.xxx..."
+}
+```
+- **Response (`data`)**:
+```json
+{
+  "cooldownSec": 60,
+  "expiresInSec": 300
+}
+```
+
+### 2.3 玩家注册（需邮箱验证码 + Turnstile）
 - **POST** `/api/auth/register`
-- **Body**: `{ "username": "...", "nickname": "...", "password": "...", "turnstileToken": "..." }`
+- **Body**:
+```json
+{
+  "username": "nightowl_hunter",
+  "email": "player@example.com",
+  "emailCode": "842916",
+  "nickname": "Player",
+  "password": "StrongPassword123",
+  "turnstileToken": "0.xxx..."
+}
+```
 - **Response (`data`)**: 同 `/api/auth/login`
 
-### 2.3 获取当前玩家生涯档案
+### 2.4 获取当前玩家生涯档案
 - **GET** `/api/user/profile`（需 JWT）
 - **Response (`data`)**: 同上方 `user` 对象。
 
-### 2.4 重置 PC 端 Sync Token
+### 2.5 重置 PC 端 Sync Token
 - **POST** `/api/user/sync-token/reset`（需 JWT）
 - **Response (`data`)**:
 ```json
@@ -186,11 +224,59 @@
 
 ---
 
-## 4. 缤纷云 S4 媒体预签名直传接口
+## 4. 双桶分层存储架构（个人私有 BYOS 桶 + 平台公开分享桶）
 
-> **安全红线**：存储桶必须设为 **Private**，前端与 PC 端绝不保存 `AccessKey/SecretKey`，一律先向后端申请短时效预签名 URL，再直接 `PUT` 到缤纷云 S4。
+> **核心省流/省容设计**：
+> - **个人私享媒体（海量 4K HDR 截图 / MP4 录屏）**：由用户在「设置 → 个人私有 S3 存储桶」自行配置任意 S3 兼容云厂商（缤纷云 S4、Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等），密钥经后端 **AES-256-GCM 加密** 存入 `user_storage_configs` 表。PC 同步端与个人游戏详情页一律签发指向**用户自己私有桶**的短时效预签名 URL，**不占用平台存储与流量额度**。
+> - **社区公开分享媒体（精选晒单图/短片段）**：仅当用户主动发帖分享到社区广场时，由后端将指定个人高光从用户桶复制转存（或由前端直传）至**平台缤纷云 S4 分享桶**（限制单文件体积，如图片 ≤ 5MB、视频 ≤ 20MB），确保社区内容长期稳定不裂图、不消耗发帖人个人公网流量，且便于管理后台统一审核清理。
 
-### 4.1 申请上传预签名 URL（Web 端 / 移动端 / PC 端通用）
+### 4.1 查询个人私有 S3 存储配置（脱敏，永不回显 SecretKey）
+- **GET** `/api/user/storage-config`（需 JWT）
+- **Response (`data`)**:
+```json
+{
+  "configured": true,
+  "provider": "bitiful",
+  "endpoint": "https://s3.bitiful.net",
+  "region": "cn-east-1",
+  "bucket": "my-personal-aw-bucket",
+  "accessKeyId": "AKIA_xxx",
+  "hasSecretKey": true,
+  "forcePathStyle": false,
+  "status": "VERIFIED",
+  "lastTestedAt": "2026-12-01 16:45:00"
+}
+```
+
+### 4.2 保存/更新个人私有 S3 存储配置
+- **PUT** `/api/user/storage-config`（需 JWT）
+- **Body**:
+```json
+{
+  "provider": "bitiful",
+  "endpoint": "https://s3.bitiful.net",
+  "region": "cn-east-1",
+  "bucket": "my-personal-aw-bucket",
+  "accessKeyId": "AKIA_xxx",
+  "secretAccessKey": "仅新增或更换密钥时传入，留空则沿用已加密密钥",
+  "forcePathStyle": false
+}
+```
+- **Response (`data`)**: 更新后的脱敏 `UserStorageConfig` 对象。
+
+### 4.3 测试个人私有存储桶连通性
+- **POST** `/api/user/storage-config/test`（需 JWT）
+- 后端解密当前用户的 S3 配置并执行一次轻量 `PUT → GET → DELETE` 探活校验，返回：
+```json
+{
+  "ok": true,
+  "latencyMs": 86,
+  "message": "已通过 PUT/GET 预签名校验",
+  "testedAt": "2026-12-01 17:20:00"
+}
+```
+
+### 4.4 申请上传预签名 URL（按 `scene` 自动路由至个人桶或平台分享桶）
 - **POST** `/api/media/presign-upload`（支持 JWT 或 `X-Sync-Token`）
 - **Body**:
 ```json
@@ -201,15 +287,20 @@
   "size": 2481200
 }
 ```
+- **路由规则**：
+  - `scene = "personal_capture"`（PC 端 / 个人高光同步）→ 签发指向 **当前用户 `user_storage_configs` 私有桶** 的预签名 URL（未配置时返回业务错误码提示先在设置页绑定 S3 桶）。
+  - `scene = "community"`（社区公开晒单）→ 签发指向 **平台缤纷云 S4 分享桶** 的预签名 URL（校验大小上限）。
 - **Response (`data`)**:
 ```json
 {
-  "objectKey": "community/u2/20261125/wukong_platinum.png",
+  "objectKey": "community/u2/20261201/wukong_platinum.png",
   "uploadUrl": "https://<bucket>.s3.bitiful.net/...?X-Amz-Signature=...",
   "previewUrl": "https://<bucket>.s3.bitiful.net/...?X-Amz-Signature=..."
 }
 ```
-- **直传步骤**：客户端拿到 `uploadUrl` 后直接执行 `PUT uploadUrl`（Header 带对应 `Content-Type`），上传成功后把 `objectKey` 提交给发帖或成就上报接口入库。
+
+### 4.5 发帖时从个人桶一键转存分享到平台桶（可选）
+- `POST /api/community/posts` 支持传入 `sourceCaptureId`（替代直接上传 `mediaObjectKey`）：后端从作者的 BYOS 私有桶读取该高光对象，转存一份副本至平台缤纷云 S4 分享桶后入库展示。
 
 ---
 

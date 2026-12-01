@@ -11,7 +11,9 @@ import type {
   GameDetail,
   GameItem,
   PostTag,
+  StorageProvider,
   UserProfile,
+  UserStorageConfig,
 } from '../types';
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
@@ -26,6 +28,18 @@ const TOKEN_STORAGE_KEY = 'aw_next_jwt_token';
 let mockUser: UserProfile = structuredClone(INITIAL_USER_PROFILE);
 let mockPosts: CommunityPost[] = structuredClone(INITIAL_COMMUNITY_POSTS);
 const mockGames: GameDetail[] = structuredClone(INITIAL_GAME_DETAILS);
+let mockStorageConfig: UserStorageConfig = {
+  configured: true,
+  provider: 'bitiful',
+  endpoint: 'https://s3.bitiful.net',
+  region: 'cn-east-1',
+  bucket: 'my-personal-aw-bucket',
+  accessKeyId: 'AKIA_DEMO_PERSONAL_KEY',
+  hasSecretKey: true,
+  forcePathStyle: false,
+  status: 'VERIFIED',
+  lastTestedAt: '2026-12-01 16:45:00',
+};
 
 function delay(ms = 160): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -312,14 +326,44 @@ export async function loginAccount(payload: {
   return session;
 }
 
+let mockEmailCodeMap: Record<string, string> = {};
+
+export async function sendRegisterEmailCode(payload: {
+  email: string;
+  turnstileToken: string;
+}): Promise<{ cooldownSec: number; expiresInSec: number; devMockCode?: string }> {
+  if (USE_MOCK) {
+    await delay(260);
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    mockEmailCodeMap[payload.email.trim().toLowerCase()] = code;
+    return { cooldownSec: 60, expiresInSec: 300, devMockCode: code };
+  }
+  return request<{ cooldownSec: number; expiresInSec: number }>('/api/auth/send-email-code', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: payload.email.trim().toLowerCase(),
+      scene: 'register',
+      turnstileToken: payload.turnstileToken,
+    }),
+  });
+}
+
 export async function registerAccount(payload: {
   username: string;
+  email: string;
+  emailCode: string;
   nickname: string;
   password: string;
   turnstileToken?: string;
 }): Promise<AuthSession> {
   if (USE_MOCK) {
-    await delay(220);
+    await delay(240);
+    const key = payload.email.trim().toLowerCase();
+    const expected = mockEmailCodeMap[key];
+    if (!expected || payload.emailCode.trim() !== expected) {
+      throw new Error('邮箱验证码不正确或已过期，请先点击「发送验证码」');
+    }
+    delete mockEmailCodeMap[key];
     mockUser = {
       ...mockUser,
       username: payload.username.trim() || 'new_player',
@@ -340,4 +384,71 @@ export async function registerAccount(payload: {
 
 export function logoutAccount(): void {
   localStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+/**
+ * 双桶分层架构 - 个人私有 S3 存储桶（BYOS）配置接口
+ * 个人成就截图/录屏存用户自己桶；仅公开分享到社区广场时由后端复制一份到平台分享桶
+ */
+export async function fetchUserStorageConfig(): Promise<UserStorageConfig> {
+  if (USE_MOCK) {
+    await delay(100);
+    return structuredClone(mockStorageConfig);
+  }
+  return request<UserStorageConfig>('/api/user/storage-config');
+}
+
+export async function saveUserStorageConfig(payload: {
+  provider: StorageProvider;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey?: string;
+  forcePathStyle: boolean;
+}): Promise<UserStorageConfig> {
+  if (USE_MOCK) {
+    await delay(180);
+    mockStorageConfig = {
+      configured: true,
+      provider: payload.provider,
+      endpoint: payload.endpoint.trim(),
+      region: payload.region.trim(),
+      bucket: payload.bucket.trim(),
+      accessKeyId: payload.accessKeyId.trim(),
+      hasSecretKey: Boolean(payload.secretAccessKey?.trim() || mockStorageConfig.hasSecretKey),
+      forcePathStyle: payload.forcePathStyle,
+      status: 'UNVERIFIED',
+      lastTestedAt: mockStorageConfig.lastTestedAt,
+    };
+    return structuredClone(mockStorageConfig);
+  }
+  return request<UserStorageConfig>('/api/user/storage-config', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function testUserStorageConfig(): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  testedAt: string;
+}> {
+  if (USE_MOCK) {
+    await delay(320);
+    const testedAt = new Date().toLocaleString('zh-CN', { hour12: false });
+    mockStorageConfig.status = 'VERIFIED';
+    mockStorageConfig.lastTestedAt = testedAt;
+    return {
+      ok: true,
+      latencyMs: 86,
+      message: `已通过 PUT/GET 预签名校验（桶：${mockStorageConfig.bucket}）`,
+      testedAt,
+    };
+  }
+  return request<{ ok: boolean; latencyMs: number; message: string; testedAt: string }>(
+    '/api/user/storage-config/test',
+    { method: 'POST' },
+  );
 }

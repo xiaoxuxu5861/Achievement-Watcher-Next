@@ -5,20 +5,26 @@ import {
   logoutAccount,
   registerAccount,
   resetUserSyncToken,
+  USE_MOCK,
 } from '../services/api';
 import type { UserProfile } from '../types';
+
+const TOKEN_STORAGE_KEY = 'aw_next_jwt_token';
 
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   isAuthenticated: boolean;
   login: (username: string, password: string, turnstileToken?: string) => Promise<void>;
-  register: (
-    username: string,
-    nickname: string,
-    password: string,
-    turnstileToken?: string,
-  ) => Promise<void>;
+  register: (payload: {
+    username: string;
+    email: string;
+    emailCode: string;
+    nickname: string;
+    password: string;
+    turnstileToken?: string;
+  }) => Promise<void>;
+  enterDemoSession: () => Promise<void>;
   logout: () => void;
   regenerateSyncToken: () => Promise<string>;
 }
@@ -31,6 +37,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    // 只有存在登录 Token 时才自动恢复会话；未登录访问默认展示门户主页
+    if (!savedToken) {
+      setLoading(false);
+      return;
+    }
+
     fetchUserProfile()
       .then((profile) => {
         if (active) setUser(profile);
@@ -51,13 +64,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(session.user);
   };
 
-  const register = async (
-    username: string,
-    nickname: string,
-    password: string,
-    turnstileToken?: string,
-  ) => {
-    const session = await registerAccount({ username, nickname, password, turnstileToken });
+  const register = async (payload: {
+    username: string;
+    email: string;
+    emailCode: string;
+    nickname: string;
+    password: string;
+    turnstileToken?: string;
+  }) => {
+    const session = await registerAccount(payload);
+    setUser(session.user);
+  };
+
+  const enterDemoSession = async () => {
+    if (!USE_MOCK) return;
+    const session = await loginAccount({
+      username: 'nightowl_hunter',
+      password: 'demo123456',
+      turnstileToken: 'local_dev_turnstile_token',
+    });
     setUser(session.user);
   };
 
@@ -82,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: Boolean(user),
         login,
         register,
+        enterDemoSession,
         logout,
         regenerateSyncToken,
       }}

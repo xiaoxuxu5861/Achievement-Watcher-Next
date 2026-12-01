@@ -4,19 +4,14 @@ import {
   BarChart3,
   Compass,
   Gamepad2,
+  Home,
+  LogIn,
   Palette,
   RefreshCw,
   Settings,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { USE_MOCK } from '../services/api';
-
-const NAV_ITEMS = [
-  { to: '/', label: '游戏库', icon: Gamepad2, end: true },
-  { to: '/stats', label: '生涯统计', icon: BarChart3, end: false },
-  { to: '/community', label: '社区动态', icon: Compass, end: false },
-  { to: '/settings', label: '设置', icon: Settings, end: false },
-];
 
 const THEMES = [
   { id: 'steam', label: 'Steam 蓝' },
@@ -28,12 +23,25 @@ const THEMES = [
 type ThemeId = (typeof THEMES)[number]['id'];
 
 export function Layout() {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const [theme, setTheme] = useState<ThemeId>(() => {
     return (localStorage.getItem('aw_web_theme') as ThemeId) || 'steam';
   });
   const [syncingSpin, setSyncingSpin] = useState(false);
+
+  const navItems = isAuthenticated
+    ? [
+        { to: '/', label: '游戏库', icon: Gamepad2, end: true },
+        { to: '/stats', label: '生涯统计', icon: BarChart3, end: false },
+        { to: '/community', label: '社区动态', icon: Compass, end: false },
+        { to: '/settings', label: '设置', icon: Settings, end: false },
+      ]
+    : [
+        { to: '/', label: '门户首页', icon: Home, end: true },
+        { to: '/community', label: '社区广场', icon: Compass, end: false },
+        { to: '/auth?mode=login', label: '登录 / 注册', icon: LogIn, end: false },
+      ];
 
   useEffect(() => {
     const root = document.documentElement;
@@ -56,13 +64,13 @@ export function Layout() {
 
   return (
     <div className="min-h-screen flex flex-col text-aw-text">
-      {/* 1:1 复刻原版 AW Next 34px 顶部细状态条（titlebar.css） */}
+      {/* 1:1 复刻原版 AW Next 顶部细状态条 */}
       <header
         className="sticky top-0 z-40 h-9 border-b border-aw-border/20 backdrop-blur-md"
         style={{ backgroundColor: 'color-mix(in srgb, var(--bg-glow) 72%, transparent)' }}
       >
         <div className="mx-auto flex h-full w-[min(97%,1680px)] items-center justify-between gap-3">
-          {/* 左侧：Watchdog / Cloud Sync 状态点与提示 */}
+          {/* 左侧：Watchdog / Cloud Sync 状态点 */}
           <div className="flex items-center gap-2.5 min-w-0 text-[12px]">
             <button
               type="button"
@@ -83,7 +91,7 @@ export function Layout() {
           {/* 右侧：克制的桌面级导航与小图标组 */}
           <div className="flex items-center gap-1">
             <nav className="hidden md:flex items-center gap-0.5 mr-2">
-              {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+              {navItems.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
                   to={to}
@@ -123,24 +131,28 @@ export function Layout() {
 
             <button
               type="button"
-              onClick={() => navigate('/settings')}
-              title={user ? `${user.nickname} · 设置` : '登录与设置'}
+              onClick={() => navigate(isAuthenticated ? '/settings' : '/auth?mode=login')}
+              title={user ? `${user.nickname} · 设置` : '登录 / 注册'}
               className="inline-flex h-7 w-7 items-center justify-center rounded-md text-aw-muted hover:bg-aw-surface/60 hover:text-aw-text transition-colors"
             >
-              <Settings className="h-3.5 w-3.5" />
+              {isAuthenticated ? <Settings className="h-3.5 w-3.5" /> : <LogIn className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
       </header>
 
-      {/* 主容器：与原版 --library-panel-width: min(97%, 1680px) 对齐 */}
+      {/* 主容器 */}
       <main className="mx-auto w-[min(97%,1680px)] flex-1 pt-2 pb-20 md:pb-8">
         <Outlet />
       </main>
 
       {/* 移动端底部导航 */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-aw-border/35 bg-aw-panel/95 backdrop-blur-md md:hidden">
-        {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+      <nav
+        className={`fixed bottom-0 left-0 right-0 z-40 grid border-t border-aw-border/35 bg-aw-panel/95 backdrop-blur-md md:hidden ${
+          isAuthenticated ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
+      >
+        {navItems.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}

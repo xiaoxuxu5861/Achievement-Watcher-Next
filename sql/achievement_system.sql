@@ -20,6 +20,7 @@ DROP TABLE IF EXISTS `community_comments`;
 DROP TABLE IF EXISTS `community_posts`;
 DROP TABLE IF EXISTS `game_guides`;
 DROP TABLE IF EXISTS `media_captures`;
+DROP TABLE IF EXISTS `user_storage_configs`;
 DROP TABLE IF EXISTS `user_achievements`;
 DROP TABLE IF EXISTS `achievements`;
 DROP TABLE IF EXISTS `user_games`;
@@ -32,23 +33,27 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- 1. 用户表 (普通玩家 / 管理员 RBAC + PC 端 Sync Token)
 -- ----------------------------------------------------------------------------
 CREATE TABLE `users` (
-  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '用户主键',
-  `username`      VARCHAR(50)     NOT NULL COMMENT '登录用户名（唯一）',
-  `password_hash` VARCHAR(255)    NOT NULL COMMENT 'BCrypt 密码哈希',
-  `nickname`      VARCHAR(64)     NOT NULL COMMENT '展示昵称',
-  `role`          ENUM('USER','ADMIN') NOT NULL DEFAULT 'USER' COMMENT '角色权限',
-  `status`        ENUM('ACTIVE','BANNED') NOT NULL DEFAULT 'ACTIVE' COMMENT '账号状态',
-  `title`         VARCHAR(64)     NOT NULL DEFAULT '成就猎人' COMMENT '玩家称号',
-  `avatar_url`    VARCHAR(255)    DEFAULT NULL COMMENT '头像地址',
-  `level`         INT UNSIGNED    NOT NULL DEFAULT 1 COMMENT '生涯等级',
-  `xp_percent`    TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '当前等级经验百分比(0-100)',
-  `bio`           VARCHAR(300)    DEFAULT NULL COMMENT '个人简介',
-  `sync_token`    VARCHAR(96)     NOT NULL COMMENT 'PC 端 AW Next 同步令牌（唯一）',
-  `last_sync_at`  DATETIME        DEFAULT NULL COMMENT '最近一次 PC 同步时间',
-  `created_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '用户主键',
+  `username`          VARCHAR(50)     NOT NULL COMMENT '登录用户名（唯一）',
+  `email`             VARCHAR(120)    NOT NULL COMMENT '注册邮箱（唯一，用于验证码防批量注册）',
+  `email_verified_at` DATETIME        DEFAULT NULL COMMENT '邮箱验证通过时间',
+  `password_hash`     VARCHAR(255)    NOT NULL COMMENT 'BCrypt 密码哈希',
+  `nickname`          VARCHAR(64)     NOT NULL COMMENT '展示昵称',
+  `role`              ENUM('USER','ADMIN') NOT NULL DEFAULT 'USER' COMMENT '角色权限',
+  `status`            ENUM('ACTIVE','BANNED') NOT NULL DEFAULT 'ACTIVE' COMMENT '账号状态',
+  `title`             VARCHAR(64)     NOT NULL DEFAULT '成就猎人' COMMENT '玩家称号',
+  `avatar_url`        VARCHAR(255)    DEFAULT NULL COMMENT '头像地址',
+  `level`             INT UNSIGNED    NOT NULL DEFAULT 1 COMMENT '生涯等级',
+  `xp_percent`        TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '当前等级经验百分比(0-100)',
+  `bio`               VARCHAR(300)    DEFAULT NULL COMMENT '个人简介',
+  `sync_token`        VARCHAR(96)     NOT NULL COMMENT 'PC 端 AW Next 同步令牌（唯一）',
+  `last_sync_at`      DATETIME        DEFAULT NULL COMMENT '最近一次 PC 同步时间',
+  `register_ip`       VARCHAR(45)     DEFAULT NULL COMMENT '注册来源 IP（用于审计与防批量注册）',
+  `created_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_users_username` (`username`),
+  UNIQUE KEY `uk_users_email` (`email`),
   UNIQUE KEY `uk_users_sync_token` (`sync_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户与同步鉴权表';
 
@@ -138,19 +143,42 @@ CREATE TABLE `user_achievements` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='玩家成就解锁记录表';
 
 -- ----------------------------------------------------------------------------
--- 6. 高光截图与短视频表 (存储缤纷云 S4 私有桶 Object Key，按需签发预签名直链)
+-- 5.5 用户自备私有存储桶配置表 (BYOS: 个人截图/录屏存用户自己桶，不占平台容量)
+-- ----------------------------------------------------------------------------
+CREATE TABLE `user_storage_configs` (
+  `id`                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id`               BIGINT UNSIGNED NOT NULL COMMENT '所属玩家 ID（每用户一条）',
+  `provider`              ENUM('bitiful','cloudflare_r2','aliyun_oss','tencent_cos','custom_s3') NOT NULL DEFAULT 'bitiful' COMMENT 'S3 兼容云厂商',
+  `endpoint`              VARCHAR(255)    NOT NULL COMMENT 'S3 端点，如 https://s3.bitiful.net',
+  `region`                VARCHAR(64)     NOT NULL DEFAULT 'cn-east-1',
+  `bucket`                VARCHAR(128)    NOT NULL COMMENT '用户私有存储桶名',
+  `access_key_id`         VARCHAR(128)    NOT NULL COMMENT '用户 AccessKey',
+  `secret_access_key_enc` VARCHAR(512)    NOT NULL COMMENT 'AES-256-GCM 加密后的 SecretKey（接口永不明文回显）',
+  `force_path_style`      TINYINT(1)      NOT NULL DEFAULT 0 COMMENT '是否启用 Path-Style（MinIO 等自建 S3 需开启）',
+  `status`                ENUM('VERIFIED','UNVERIFIED','ERROR') NOT NULL DEFAULT 'UNVERIFIED',
+  `last_tested_at`        DATETIME        DEFAULT NULL,
+  `created_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_storage_user` (`user_id`),
+  CONSTRAINT `fk_storage_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户自备私有 S3 存储桶配置表（BYOS）';
+
+-- ----------------------------------------------------------------------------
+-- 6. 高光截图与短视频表 (默认存于用户 BYOS 私有桶，按需签发预签名直链)
 -- ----------------------------------------------------------------------------
 CREATE TABLE `media_captures` (
   `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id`         BIGINT UNSIGNED NOT NULL,
   `game_id`         BIGINT UNSIGNED NOT NULL,
   `achievement_id`  BIGINT UNSIGNED DEFAULT NULL,
+  `storage_scope`   ENUM('USER_BYOS','PLATFORM_PUBLIC') NOT NULL DEFAULT 'USER_BYOS' COMMENT '个人私享默认存用户桶，不占平台空间',
   `media_type`      ENUM('screenshot','clip') NOT NULL COMMENT '截图或 MP4 短视频',
   `is_hdr`          TINYINT(1)      NOT NULL DEFAULT 0,
   `duration_sec`    SMALLINT UNSIGNED DEFAULT NULL COMMENT '短视频时长（秒）',
   `resolution`      VARCHAR(48)     DEFAULT NULL COMMENT '分辨率描述，如 3840x2160 HDR',
   `file_size_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `s4_object_key`   VARCHAR(255)    NOT NULL COMMENT '缤纷云 S4 私有存储桶对象路径',
+  `s4_object_key`   VARCHAR(255)    NOT NULL COMMENT '对象路径 Key',
   `note`            VARCHAR(300)    DEFAULT NULL,
   `captured_at`     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -158,7 +186,7 @@ CREATE TABLE `media_captures` (
   CONSTRAINT `fk_mc_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_mc_game` FOREIGN KEY (`game_id`) REFERENCES `games` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_mc_ach`  FOREIGN KEY (`achievement_id`) REFERENCES `achievements` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='高光媒体元数据表（缤纷云 S4）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='个人高光媒体元数据表（默认存用户 BYOS 桶）';
 
 -- ----------------------------------------------------------------------------
 -- 7. 游戏成就攻略表
@@ -185,24 +213,27 @@ CREATE TABLE `game_guides` (
 -- 8. 社区动态表、评论表、点赞表
 -- ----------------------------------------------------------------------------
 CREATE TABLE `community_posts` (
-  `id`             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `author_id`      BIGINT UNSIGNED NOT NULL,
-  `game_id`        BIGINT UNSIGNED NOT NULL,
-  `achievement_id` BIGINT UNSIGNED DEFAULT NULL,
-  `tag`            ENUM('白金晒单','高难攻略','高光时刻','心得交流') NOT NULL DEFAULT '心得交流',
-  `content`        TEXT            NOT NULL,
-  `media_type`     ENUM('screenshot','clip') DEFAULT NULL,
-  `s4_object_key`  VARCHAR(255)    DEFAULT NULL COMMENT '缤纷云 S4 对象路径（可空）',
-  `likes_count`    INT UNSIGNED    NOT NULL DEFAULT 0,
-  `review_status`  ENUM('APPROVED','PENDING','REJECTED') NOT NULL DEFAULT 'APPROVED',
-  `created_at`     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `author_id`         BIGINT UNSIGNED NOT NULL,
+  `game_id`           BIGINT UNSIGNED NOT NULL,
+  `achievement_id`    BIGINT UNSIGNED DEFAULT NULL,
+  `source_capture_id` BIGINT UNSIGNED DEFAULT NULL COMMENT '若从个人 BYOS 高光转存分享，记录源抓拍 ID',
+  `tag`               ENUM('白金晒单','高难攻略','高光时刻','心得交流') NOT NULL DEFAULT '心得交流',
+  `content`           TEXT            NOT NULL,
+  `media_type`        ENUM('screenshot','clip') DEFAULT NULL,
+  `storage_scope`     ENUM('PLATFORM_PUBLIC') NOT NULL DEFAULT 'PLATFORM_PUBLIC' COMMENT '公开分享副本统一存平台分享桶，保障稳定与审核',
+  `s4_object_key`     VARCHAR(255)    DEFAULT NULL COMMENT '平台缤纷云 S4 分享桶对象路径（可空）',
+  `likes_count`       INT UNSIGNED    NOT NULL DEFAULT 0,
+  `review_status`     ENUM('APPROVED','PENDING','REJECTED') NOT NULL DEFAULT 'APPROVED',
+  `created_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_post_created` (`created_at`),
   KEY `idx_post_game` (`game_id`),
-  CONSTRAINT `fk_post_author` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_post_game`   FOREIGN KEY (`game_id`) REFERENCES `games` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_post_ach`    FOREIGN KEY (`achievement_id`) REFERENCES `achievements` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='社区动态广场表';
+  CONSTRAINT `fk_post_author`  FOREIGN KEY (`author_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_post_game`    FOREIGN KEY (`game_id`) REFERENCES `games` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_post_ach`     FOREIGN KEY (`achievement_id`) REFERENCES `achievements` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_post_capture` FOREIGN KEY (`source_capture_id`) REFERENCES `media_captures` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='社区动态广场表（公开媒体转存至平台桶）';
 
 CREATE TABLE `community_comments` (
   `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -249,10 +280,10 @@ CREATE TABLE `sync_logs` (
 -- 演示密码统一为 demo123456（下方为标准 BCrypt 哈希示例，后端可直接校验）
 -- ============================================================================
 
-INSERT INTO `users` (`id`, `username`, `password_hash`, `nickname`, `role`, `status`, `title`, `level`, `xp_percent`, `bio`, `sync_token`, `last_sync_at`) VALUES
-(1, 'admin', '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '系统管理员', 'ADMIN', 'ACTIVE', '平台守护者', 99, 100, 'AW Next Cloud 默认管理员账号', 'aw_sync_admin_demo_token_00000001', '2026-11-25 08:00:00'),
-(2, 'nightowl_hunter', '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Player', 'USER', 'ACTIVE', '全平台白金收藏家', 42, 76, '通过 AW Next 实时同步 Steam、PlayStation、Xbox、GOG 及模拟器成就。', 'aw_sync_live_8f93c2a4d71e4b609a12f5e8c3d04b77', '2026-11-25 08:12:40'),
-(3, 'laozhang', '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '褪色者老张', 'USER', 'ACTIVE', '魂系开荒王', 28, 45, '全成就攻略写手，专注魂系与类银河恶魔城。', 'aw_sync_live_7b11c0e4f9204a88991d4c55b0029a11', '2026-11-24 22:15:00');
+INSERT INTO `users` (`id`, `username`, `email`, `email_verified_at`, `password_hash`, `nickname`, `role`, `status`, `title`, `level`, `xp_percent`, `bio`, `sync_token`, `last_sync_at`) VALUES
+(1, 'admin', 'admin@99131499.xyz', '2026-11-25 08:00:00', '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '系统管理员', 'ADMIN', 'ACTIVE', '平台守护者', 99, 100, 'AW Next Cloud 默认管理员账号', 'aw_sync_admin_demo_token_00000001', '2026-11-25 08:00:00'),
+(2, 'nightowl_hunter', 'player@99131499.xyz', '2026-11-25 08:05:00', '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'Player', 'USER', 'ACTIVE', '全平台白金收藏家', 42, 76, '通过 AW Next 实时同步 Steam、PlayStation、Xbox、GOG 及模拟器成就。', 'aw_sync_live_8f93c2a4d71e4b609a12f5e8c3d04b77', '2026-11-25 08:12:40'),
+(3, 'laozhang', 'laozhang@99131499.xyz', '2026-11-24 22:00:00', '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '褪色者老张', 'USER', 'ACTIVE', '魂系开荒王', 28, 45, '全成就攻略写手，专注魂系与类银河恶魔城。', 'aw_sync_live_7b11c0e4f9204a88991d4c55b0029a11', '2026-11-24 22:15:00');
 
 INSERT INTO `games` (`id`, `slug`, `external_app_id`, `title`, `english_title`, `platform`, `genre`, `release_year`, `cover_url`, `banner_url`, `accent_color`, `description`, `total_achievements`) VALUES
 (1, 'black-myth-wukong', '2358720', '黑神话：悟空', 'Black Myth: Wukong', 'Steam', '动作角色扮演', 2024, 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2358720/header.jpg', 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2358720/header.jpg', '#f59e0b', '以中国神话为背景的动作角色扮演游戏，扮演天命人历经八十一难。', 81),

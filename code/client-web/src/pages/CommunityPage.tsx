@@ -428,9 +428,9 @@ export function CommunityPage() {
         </div>
 
         <div className="aw-panel p-4 space-y-2 text-xs text-aw-muted leading-relaxed">
-          <h2 className="font-bold text-aw-text">关于社区媒体直传</h2>
+          <h2 className="font-bold text-aw-text">双桶分层存储机制</h2>
           <p>
-            上传图片时前端先向后端申请缤纷云 S4 短时效 PUT 预签名 URL，再由浏览器直接上传至私有存储桶，不经服务器中转大文件，且不会在前端暴露任何存储桶密钥。
+            你私人的全量 4K 截图与录屏仅保存在你自己在「设置」中绑定的 S3 私有桶内；只有主动在此处发帖公开分享时，精选图片才会被复制到平台分享桶展示，既省平台空间又保护个人隐私与流量额度。
           </p>
         </div>
       </aside>
