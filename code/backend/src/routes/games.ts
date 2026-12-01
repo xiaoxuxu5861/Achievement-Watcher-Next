@@ -132,15 +132,19 @@ gamesRouter.get('/:slug', requireAuth, async (req, res, next) => {
 
     const captures = await Promise.all(
       capRows.map(async (c) => {
+        const isUserByos = c.storage_scope === 'USER_BYOS';
+        const clientOnly = isUserByos && !userByos;
         let signedUrl = '';
-        try {
-          if (c.storage_scope === 'USER_BYOS' && userByos) {
-            signedUrl = await signGetUrl(userByos, String(c.s4_object_key), 900);
-          } else if (c.storage_scope === 'PLATFORM_PUBLIC') {
-            signedUrl = await signGetUrl(getPlatformS4Config(), String(c.s4_object_key), 900);
+        if (!clientOnly) {
+          try {
+            if (isUserByos && userByos) {
+              signedUrl = await signGetUrl(userByos, String(c.s4_object_key), 900);
+            } else if (c.storage_scope === 'PLATFORM_PUBLIC') {
+              signedUrl = await signGetUrl(getPlatformS4Config(), String(c.s4_object_key), 900);
+            }
+          } catch {
+            signedUrl = '';
           }
-        } catch {
-          signedUrl = '';
         }
 
         const sizeMb = (Number(c.file_size_bytes || 0) / (1024 * 1024)).toFixed(1);
@@ -153,9 +157,11 @@ gamesRouter.get('/:slug', requireAuth, async (req, res, next) => {
           durationSec: c.duration_sec ? Number(c.duration_sec) : undefined,
           capturedAt: String(c.captured_at).slice(0, 16),
           resolution: String(c.resolution || '1920 × 1080'),
-          sizeLabel: `${sizeMb} MB · ${c.storage_scope === 'USER_BYOS' ? '个人 BYOS 私有桶' : '平台分享桶'}`,
-          previewUrl: signedUrl || String(g.banner_url || g.cover_url || ''),
-          mediaUrl: signedUrl || undefined,
+          sizeLabel: `${sizeMb} MB · ${isUserByos ? '个人 BYOS 私有桶' : '网站公共分享桶'}`,
+          storageScope: isUserByos ? 'USER_BYOS' : 'PLATFORM_PUBLIC',
+          clientOnly,
+          previewUrl: clientOnly ? '' : signedUrl || String(g.banner_url || g.cover_url || ''),
+          mediaUrl: clientOnly ? undefined : signedUrl || undefined,
           accentFrom: '#142236',
           accentTo: String(g.accent_color || '#6c91ff'),
           note: String(c.note || ''),

@@ -4,17 +4,20 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Copy,
   Database,
   Eye,
   EyeOff,
   KeyRound,
+  Laptop,
   LogIn,
   LogOut,
   RefreshCw,
   Save,
   Server,
   ShieldCheck,
+  Trash2,
   UserCircle2,
   UserPlus,
   Wifi,
@@ -24,6 +27,7 @@ import { useToast } from '../context/ToastContext';
 import {
   API_BASE_URL,
   fetchUserStorageConfig,
+  revokeUserStorageConfig,
   saveUserStorageConfig,
   testUserStorageConfig,
   USE_MOCK,
@@ -79,7 +83,10 @@ export function SettingsPage() {
   const [copied, setCopied] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  // BYOS 个人私有 S3 存储桶状态
+  // BYOS 个人私有 S3 存储桶状态（支持「仅客户端本地保存」与「同意托管至服务器」两种隐私模式）
+  const [storageConfigured, setStorageConfigured] = useState(false);
+  const [storageMode, setStorageMode] = useState<'local_only' | 'cloud_escrow'>('local_only');
+  const [consentChecked, setConsentChecked] = useState(false);
   const [provider, setProvider] = useState<StorageProvider>('bitiful');
   const [endpoint, setEndpoint] = useState('https://s3.bitiful.net');
   const [region, setRegion] = useState('cn-east-1');
@@ -92,11 +99,15 @@ export function SettingsPage() {
   const [lastTestedAt, setLastTestedAt] = useState<string | undefined>();
   const [savingStorage, setSavingStorage] = useState(false);
   const [testingStorage, setTestingStorage] = useState(false);
+  const [revokingStorage, setRevokingStorage] = useState(false);
 
   useEffect(() => {
     if (!user) return;
     fetchUserStorageConfig()
       .then((cfg) => {
+        setStorageConfigured(cfg.configured);
+        setStorageMode(cfg.configured && cfg.consentSaveToServer ? 'cloud_escrow' : 'local_only');
+        setConsentChecked(Boolean(cfg.configured && cfg.consentSaveToServer));
         setProvider(cfg.provider);
         setEndpoint(cfg.endpoint);
         setRegion(cfg.region);
@@ -108,7 +119,7 @@ export function SettingsPage() {
         setLastTestedAt(cfg.lastTestedAt);
       })
       .catch(() => {
-        // 首次未配置时静默保持默认模板
+        // 首次未配置时静默保持「仅客户端本地保存」默认模式
       });
   }, [user]);
 
@@ -123,9 +134,14 @@ export function SettingsPage() {
   const handleSaveStorage = async (e: FormEvent) => {
     e.preventDefault();
     if (savingStorage) return;
+    if (!consentChecked) {
+      notify('请先勾选同意将个人桶配置加密保存至服务器', 'error');
+      return;
+    }
     setSavingStorage(true);
     try {
       const updated = await saveUserStorageConfig({
+        consentSaveToServer: true,
         provider,
         endpoint,
         region,
@@ -134,14 +150,38 @@ export function SettingsPage() {
         secretAccessKey: secretAccessKey.trim() || undefined,
         forcePathStyle,
       });
+      setStorageConfigured(updated.configured);
+      setStorageMode('cloud_escrow');
       setHasSecretKey(updated.hasSecretKey);
       setSecretAccessKey('');
       setStorageStatus(updated.status);
-      notify('个人 S3 存储桶配置已加密保存', 'success');
+      notify('个人 S3 存储桶配置已加密保存，网页端现已支持预览个人私有高光', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : '保存存储配置失败', 'error');
     } finally {
       setSavingStorage(false);
+    }
+  };
+
+  const handleRevokeStorage = async () => {
+    if (revokingStorage) return;
+    setRevokingStorage(true);
+    try {
+      const cleared = await revokeUserStorageConfig();
+      setStorageConfigured(false);
+      setStorageMode('local_only');
+      setConsentChecked(false);
+      setBucket('');
+      setAccessKeyId('');
+      setSecretAccessKey('');
+      setHasSecretKey(false);
+      setStorageStatus(cleared.status);
+      setLastTestedAt(undefined);
+      notify('已撤销授权并从服务器物理清除个人桶配置，现已切回「仅客户端本地查看」模式', 'info');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '撤销托管配置失败', 'error');
+    } finally {
+      setRevokingStorage(false);
     }
   };
 
@@ -277,154 +317,286 @@ export function SettingsPage() {
           >
             <span className="inline-flex items-center gap-2">
               <Database className="h-4 w-4 text-aw-accent" />
-              Personal Storage (BYOS) · 个人私有 S3 存储桶
+              Personal Storage (BYOS) · 个人私有 S3 存储桶与网页托管授权
               <span
                 className={`ml-1 rounded px-2 py-0.5 text-[10px] font-semibold ${
-                  storageStatus === 'VERIFIED'
-                    ? 'bg-aw-success/15 text-aw-success'
-                    : storageStatus === 'ERROR'
-                      ? 'bg-aw-danger/15 text-aw-danger'
-                      : 'bg-aw-warning/15 text-aw-warning'
+                  !storageConfigured
+                    ? 'bg-aw-sunken text-aw-muted border border-aw-border/40'
+                    : storageStatus === 'VERIFIED'
+                      ? 'bg-aw-success/15 text-aw-success'
+                      : storageStatus === 'ERROR'
+                        ? 'bg-aw-danger/15 text-aw-danger'
+                        : 'bg-aw-warning/15 text-aw-warning'
                 }`}
               >
-                {storageStatus === 'VERIFIED'
-                  ? '已连通'
-                  : storageStatus === 'ERROR'
-                    ? '连接异常'
-                    : '未测试'}
+                {!storageConfigured
+                  ? '仅客户端本地模式'
+                  : storageStatus === 'VERIFIED'
+                    ? '已托管 · 已连通'
+                    : storageStatus === 'ERROR'
+                      ? '已托管 · 连接异常'
+                      : '已托管 · 未测试'}
               </span>
             </span>
             {openStorage ? <ChevronDown className="h-4 w-4 text-aw-muted" /> : <ChevronRight className="h-4 w-4 text-aw-muted" />}
           </button>
 
           {openStorage && (
-            <form onSubmit={handleSaveStorage} className="border-t border-aw-border/30 p-4 sm:p-5 space-y-4">
+            <div className="border-t border-aw-border/30 p-4 sm:p-5 space-y-4">
               <div className="rounded-md border border-aw-accent/30 bg-aw-accent/10 px-3.5 py-2.5 text-xs text-aw-text leading-relaxed">
-                <strong>双桶分层说明：</strong>你个人的海量 4K HDR 成就截图与 MP4 短视频全部同步到<strong>你自己的 S3 私有桶</strong>（支持缤纷云、Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等）；仅当你主动将某条动态<strong>公开分享到社区广场</strong>时，系统才会复制一份精选副本到平台分享桶供他人浏览。
+                <strong>个人桶与网站桶双桶说明：</strong>你的个人 4K 截图与录屏统一存储在<strong>你自己的私有桶（BYOS）</strong>中；仅当你主动发帖分享到社区广场时，才会上传统一副本到<strong>网站公共分享桶</strong>。你可以在下方自由决定是否将个人桶配置托管给服务器。
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs text-aw-muted">对象存储服务商（S3 协议兼容）</label>
-                  <select
-                    value={provider}
-                    onChange={(e) => handleProviderChange(e.target.value as StorageProvider)}
-                    className="aw-input h-9 w-full px-3 text-xs"
-                  >
-                    {(Object.keys(PROVIDER_PRESETS) as StorageProvider[]).map((key) => (
-                      <option key={key} value={key} className="bg-[#192a40]">
-                        {PROVIDER_PRESETS[key].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {/* 隐私托管模式二选一 */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setStorageMode('local_only')}
+                  className={`rounded-lg border p-3.5 text-left transition-all ${
+                    storageMode === 'local_only'
+                      ? 'border-aw-accent bg-aw-accent/12 shadow-sm'
+                      : 'border-aw-border/40 bg-aw-sunken/50 hover:border-aw-border/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-aw-text">
+                      <Laptop className="h-3.5 w-3.5 text-aw-accent" />
+                      不同意上传 · 仅客户端本地保管
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        storageMode === 'local_only'
+                          ? 'bg-aw-accent/20 text-aw-accent'
+                          : 'bg-aw-panel text-aw-muted'
+                      }`}
+                    >
+                      默认隐私
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-aw-muted">
+                    个人桶 S4/S3 配置仅保存在你的 PC 客户端本地，服务器<strong>零存储</strong>。网页端可正常看成就列表与统计，但私有截图/录屏只能在客户端查看（社区发帖仍可走网站桶）。
+                  </p>
+                </button>
 
-                <div>
-                  <label className="mb-1 block text-xs text-aw-muted">S3 Endpoint</label>
-                  <input
-                    type="url"
-                    required
-                    value={endpoint}
-                    onChange={(e) => setEndpoint(e.target.value)}
-                    placeholder="https://s3.bitiful.net"
-                    className="aw-input h-9 w-full px-3 text-xs font-mono"
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setStorageMode('cloud_escrow')}
+                  className={`rounded-lg border p-3.5 text-left transition-all ${
+                    storageMode === 'cloud_escrow'
+                      ? 'border-aw-accent bg-aw-accent/12 shadow-sm'
+                      : 'border-aw-border/40 bg-aw-sunken/50 hover:border-aw-border/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-aw-text">
+                      <Cloud className="h-3.5 w-3.5 text-aw-success" />
+                      同意加密保存至服务器 · 网页随时查看
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        storageMode === 'cloud_escrow'
+                          ? 'bg-aw-success/20 text-aw-success'
+                          : 'bg-aw-panel text-aw-muted'
+                      }`}
+                    >
+                      跨端预览
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-aw-muted">
+                    将个人桶配置以 <strong>AES-256-GCM 加密</strong>保存至服务器，即可在任意浏览器实时预览个人私有截图/录屏，并支持一键跨桶分享到社区，且可随时一键撤销销毁。
+                  </p>
+                </button>
+              </div>
 
-                <div>
-                  <label className="mb-1 block text-xs text-aw-muted">Region（区域）</label>
-                  <input
-                    type="text"
-                    required
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                    placeholder="cn-east-1"
-                    className="aw-input h-9 w-full px-3 text-xs font-mono"
-                  />
+              {storageMode === 'local_only' ? (
+                <div className="rounded-lg border border-aw-border/40 bg-aw-sunken/65 p-4 space-y-3">
+                  {storageConfigured ? (
+                    <>
+                      <p className="text-xs text-aw-warning leading-relaxed">
+                        你此前已将个人桶（<code className="font-mono text-aw-text">{bucket}</code>）托管在服务器中。若希望切换为「仅客户端本地保管」，请点击下方按钮立即从服务器物理清除你的个人桶密钥：
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRevokeStorage}
+                        disabled={revokingStorage}
+                        className="aw-control inline-flex h-9 items-center gap-1.5 border-aw-danger/45 px-3.5 text-xs font-medium text-aw-danger hover:border-aw-danger disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {revokingStorage ? '正在销毁云端密钥...' : '撤销授权并物理销毁服务器中的个人桶配置'}
+                      </button>
+                    </>
+                  ) : (
+                    <div className="flex items-start gap-2.5 text-xs text-aw-muted leading-relaxed">
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-aw-success" />
+                      <div>
+                        <div className="font-semibold text-aw-text">
+                          当前状态：服务器未保存你的任何个人桶配置
+                        </div>
+                        <p className="mt-1">
+                          你可以继续在 PC 客户端本地配置你的 S4/R2 私有桶；网页端所有游戏成就、奖杯统计与社区发帖（使用网站公共分享桶）均正常可用。如需在网页端随时查看私有高光，请切换到右侧「同意加密保存至服务器」。
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
+              ) : (
+                <form onSubmit={handleSaveStorage} className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs text-aw-muted">对象存储服务商（S3 协议兼容）</label>
+                      <select
+                        value={provider}
+                        onChange={(e) => handleProviderChange(e.target.value as StorageProvider)}
+                        className="aw-input h-9 w-full px-3 text-xs"
+                      >
+                        {(Object.keys(PROVIDER_PRESETS) as StorageProvider[]).map((key) => (
+                          <option key={key} value={key} className="bg-[#192a40]">
+                            {PROVIDER_PRESETS[key].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                <div>
-                  <label className="mb-1 block text-xs text-aw-muted">私有存储桶名（Bucket）</label>
-                  <input
-                    type="text"
-                    required
-                    value={bucket}
-                    onChange={(e) => setBucket(e.target.value)}
-                    placeholder="例如：my-aw-captures"
-                    className="aw-input h-9 w-full px-3 text-xs font-mono"
-                  />
-                </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-aw-muted">S3 Endpoint</label>
+                      <input
+                        type="url"
+                        required
+                        value={endpoint}
+                        onChange={(e) => setEndpoint(e.target.value)}
+                        placeholder="https://s3.bitiful.net"
+                        className="aw-input h-9 w-full px-3 text-xs font-mono"
+                      />
+                    </div>
 
-                <div>
-                  <label className="mb-1 block text-xs text-aw-muted">Access Key ID</label>
-                  <input
-                    type="text"
-                    required
-                    value={accessKeyId}
-                    onChange={(e) => setAccessKeyId(e.target.value)}
-                    placeholder="粘贴你的子密钥 AccessKey"
-                    className="aw-input h-9 w-full px-3 text-xs font-mono"
-                  />
-                </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-aw-muted">Region（区域）</label>
+                      <input
+                        type="text"
+                        required
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value)}
+                        placeholder="cn-east-1"
+                        className="aw-input h-9 w-full px-3 text-xs font-mono"
+                      />
+                    </div>
 
-                <div className="sm:col-span-2">
-                  <label className="mb-1 flex items-center justify-between text-xs text-aw-muted">
-                    <span>Secret Access Key（后端 AES-256 加密存储，永不明文回显）</span>
-                    {hasSecretKey && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-aw-success">
-                        <ShieldCheck className="h-3 w-3" /> 已加密保存，不修改请留空
-                      </span>
-                    )}
+                    <div>
+                      <label className="mb-1 block text-xs text-aw-muted">私有存储桶名（Bucket）</label>
+                      <input
+                        type="text"
+                        required
+                        value={bucket}
+                        onChange={(e) => setBucket(e.target.value)}
+                        placeholder="例如：my-aw-captures"
+                        className="aw-input h-9 w-full px-3 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs text-aw-muted">Access Key ID</label>
+                      <input
+                        type="text"
+                        required
+                        value={accessKeyId}
+                        onChange={(e) => setAccessKeyId(e.target.value)}
+                        placeholder="粘贴仅限单桶权限的子密钥 AccessKey"
+                        className="aw-input h-9 w-full px-3 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 flex items-center justify-between text-xs text-aw-muted">
+                        <span>Secret Access Key（后端 AES-256-GCM 加密存储，永不明文回显）</span>
+                        {hasSecretKey && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-aw-success">
+                            <ShieldCheck className="h-3 w-3" /> 已加密保存，不修改请留空
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        type="password"
+                        required={!hasSecretKey}
+                        value={secretAccessKey}
+                        onChange={(e) => setSecretAccessKey(e.target.value)}
+                        placeholder={hasSecretKey ? '••••••••••••••••（留空表示沿用已保存密钥）' : '粘贴你的 SecretKey'}
+                        className="aw-input h-9 w-full px-3 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-aw-muted hover:text-aw-text">
+                    <input
+                      type="checkbox"
+                      checked={forcePathStyle}
+                      onChange={(e) => setForcePathStyle(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#6c91ff]"
+                    />
+                    启用 Path-Style 路径访问（自建 MinIO 通常需要勾选，缤纷云/OSS/COS 默认关闭）
                   </label>
-                  <input
-                    type="password"
-                    required={!hasSecretKey}
-                    value={secretAccessKey}
-                    onChange={(e) => setSecretAccessKey(e.target.value)}
-                    placeholder={hasSecretKey ? '••••••••••••••••（留空表示沿用已保存密钥）' : '粘贴你的 SecretKey'}
-                    className="aw-input h-9 w-full px-3 text-xs font-mono"
-                  />
-                </div>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-aw-muted hover:text-aw-text">
-                  <input
-                    type="checkbox"
-                    checked={forcePathStyle}
-                    onChange={(e) => setForcePathStyle(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-[#6c91ff]"
-                  />
-                  启用 Path-Style 路径访问（自建 MinIO 通常需要勾选，缤纷云/OSS/COS 默认关闭）
-                </label>
+                  {/* 显式隐私托管授权勾选框 */}
+                  <div className="rounded-md border border-aw-border/45 bg-aw-sunken/75 p-3">
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-aw-text leading-relaxed">
+                      <input
+                        type="checkbox"
+                        checked={consentChecked}
+                        onChange={(e) => setConsentChecked(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#5fd49a]"
+                      />
+                      <span>
+                        <strong>我已知晓并同意</strong>将上述个人存储桶配置（含加密后的 AccessKey / SecretKey）保存至 AW Next Cloud 服务器，用于在网页端按需签发短时效预览链接，并知晓可随时撤销授权并物理销毁服务器记录。
+                        <span className="block mt-1 text-[11px] text-aw-muted">
+                          安全建议：请在对象存储控制台单独创建一个「仅限该存储桶读写」的子账号密钥，避免使用主账号全权限密钥。
+                        </span>
+                      </span>
+                    </label>
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleTestStorage}
-                    disabled={testingStorage || !bucket}
-                    className="aw-control inline-flex h-9 items-center gap-1.5 px-3.5 text-xs text-aw-accent disabled:opacity-50"
-                  >
-                    <Wifi className={`h-3.5 w-3.5 ${testingStorage ? 'animate-pulse' : ''}`} />
-                    {testingStorage ? '测试中...' : '测试连通性'}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingStorage}
-                    className="aw-sort-active inline-flex h-9 items-center gap-1.5 rounded-md border border-aw-accent/45 px-4 text-xs font-semibold text-aw-text hover:brightness-110 disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {savingStorage ? '保存中...' : '保存配置'}
-                  </button>
-                </div>
-              </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                    {storageConfigured ? (
+                      <button
+                        type="button"
+                        onClick={handleRevokeStorage}
+                        disabled={revokingStorage}
+                        className="aw-control inline-flex h-9 items-center gap-1.5 border-aw-danger/45 px-3 text-xs text-aw-danger hover:border-aw-danger disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {revokingStorage ? '销毁中...' : '撤销授权并销毁云端配置'}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-aw-muted">未勾选同意前不会向服务器上传任何密钥</span>
+                    )}
 
-              {lastTestedAt && (
-                <div className="text-[11px] text-aw-muted tabular-nums">
-                  最近一次连通性测试通过时间：{lastTestedAt}
-                </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleTestStorage}
+                        disabled={testingStorage || !storageConfigured}
+                        className="aw-control inline-flex h-9 items-center gap-1.5 px-3.5 text-xs text-aw-accent disabled:opacity-50"
+                      >
+                        <Wifi className={`h-3.5 w-3.5 ${testingStorage ? 'animate-pulse' : ''}`} />
+                        {testingStorage ? '测试中...' : '测试连通性'}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingStorage || !consentChecked}
+                        className="aw-sort-active inline-flex h-9 items-center gap-1.5 rounded-md border border-aw-accent/45 px-4 text-xs font-semibold text-aw-text hover:brightness-110 disabled:opacity-50"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        {savingStorage ? '保存中...' : '同意并加密保存'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {lastTestedAt && (
+                    <div className="text-[11px] text-aw-muted tabular-nums">
+                      最近一次连通性测试通过时间：{lastTestedAt}
+                    </div>
+                  )}
+                </form>
               )}
-            </form>
+            </div>
           )}
         </section>
       )}

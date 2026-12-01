@@ -200,9 +200,11 @@
       "durationSec": 28,
       "capturedAt": "2026-11-23 21:40",
       "resolution": "2560 × 1440 60FPS",
-      "sizeLabel": "18.6 MB · MP4 片段",
-      "previewUrl": "https://s3.bitiful.net/...(短时效封面预签名URL)",
-      "mediaUrl": "https://s3.bitiful.net/...(短时效 MP4/原图预签名URL，有效期建议 15 分钟)",
+      "sizeLabel": "18.6 MB · 个人 BYOS 私有桶",
+      "storageScope": "USER_BYOS",
+      "clientOnly": false,
+      "previewUrl": "https://s3.bitiful.net/...(短时效封面预签名URL；若 clientOnly=true 则为空)",
+      "mediaUrl": "https://s3.bitiful.net/...(短时效 MP4/原图预签名URL，有效期建议 15 分钟；若 clientOnly=true 则不返回)",
       "note": "残血识破反杀录屏"
     }
   ],
@@ -226,9 +228,11 @@
 
 ## 4. 双桶分层存储架构（个人私有 BYOS 桶 + 平台公开分享桶）
 
-> **核心省流/省容设计**：
-> - **个人私享媒体（海量 4K HDR 截图 / MP4 录屏）**：由用户在「设置 → 个人私有 S3 存储桶」自行配置任意 S3 兼容云厂商（缤纷云 S4、Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等），密钥经后端 **AES-256-GCM 加密** 存入 `user_storage_configs` 表。PC 同步端与个人游戏详情页一律签发指向**用户自己私有桶**的短时效预签名 URL，**不占用平台存储与流量额度**。
-> - **社区公开分享媒体（精选晒单图/短片段）**：仅当用户主动发帖分享到社区广场时，由后端将指定个人高光从用户桶复制转存（或由前端直传）至**平台缤纷云 S4 分享桶**（限制单文件体积，如图片 ≤ 5MB、视频 ≤ 20MB），确保社区内容长期稳定不裂图、不消耗发帖人个人公网流量，且便于管理后台统一审核清理。
+> **核心隐私与双桶分层设计**：
+> - **个人桶隐私托管开关（默认不上传）**：
+>   - **模式 A（仅客户端本地保管，默认）**：用户不同意将个人桶 S4/S3 配置上传至服务器，服务器数据库零保存个人桶密钥。网页端可正常查看成就列表与统计，个人私有高光截图/录屏标记为 `clientOnly: true` 仅在 PC 客户端查看；社区发帖分享依然正常（直接走网站公共分享桶）。
+>   - **模式 B（同意加密托管至服务器）**：用户在设置页明确勾选授权后，密钥经 **AES-256-GCM 加密**存入 `user_storage_configs` 表，即可在任意浏览器实时预览个人私有高光并支持一键跨桶分享到社区，且可随时调用 `DELETE /api/user/storage-config` 物理销毁云端记录。
+> - **社区公开分享媒体（网站公共分享桶）**：仅当用户主动发帖分享到社区广场时，将精选图片/短片段上传或跨桶复制到**平台缤纷云 S4 分享桶**（限制单文件体积，如图片 ≤ 10MB、视频 ≤ 20MB），确保社区内容长期稳定不裂图、不消耗发帖人个人公网流量，且便于管理后台统一审核清理。
 
 ### 4.1 查询个人私有 S3 存储配置（脱敏，永不回显 SecretKey）
 - **GET** `/api/user/storage-config`（需 JWT）
@@ -236,6 +240,7 @@
 ```json
 {
   "configured": true,
+  "consentSaveToServer": true,
   "provider": "bitiful",
   "endpoint": "https://s3.bitiful.net",
   "region": "cn-east-1",
@@ -248,11 +253,12 @@
 }
 ```
 
-### 4.2 保存/更新个人私有 S3 存储配置
+### 4.2 保存/更新个人私有 S3 存储配置（需显式同意授权）
 - **PUT** `/api/user/storage-config`（需 JWT）
 - **Body**:
 ```json
 {
+  "consentSaveToServer": true,
   "provider": "bitiful",
   "endpoint": "https://s3.bitiful.net",
   "region": "cn-east-1",
@@ -262,9 +268,15 @@
   "forcePathStyle": false
 }
 ```
+- **校验规则**：`consentSaveToServer` 必须为 `true`，否则返回 `400` 拒绝入库。
 - **Response (`data`)**: 更新后的脱敏 `UserStorageConfig` 对象。
 
-### 4.3 测试个人私有存储桶连通性
+### 4.3 撤销托管授权并物理销毁服务器中的个人桶配置
+- **DELETE** `/api/user/storage-config`（需 JWT）
+- 后端执行 `DELETE FROM user_storage_configs WHERE user_id = ?`，物理删除加密密钥，立即切回「仅客户端本地查看」模式。
+- **Response (`data`)**: `{ "configured": false, "consentSaveToServer": false, ... }`。
+
+### 4.4 测试个人私有存储桶连通性
 - **POST** `/api/user/storage-config/test`（需 JWT）
 - 后端解密当前用户的 S3 配置并执行一次轻量 `PUT → GET → DELETE` 探活校验，返回：
 ```json
@@ -276,7 +288,7 @@
 }
 ```
 
-### 4.4 申请上传预签名 URL（按 `scene` 自动路由至个人桶或平台分享桶）
+### 4.5 申请上传预签名 URL（按 `scene` 自动路由至个人桶或平台分享桶）
 - **POST** `/api/media/presign-upload`（支持 JWT 或 `X-Sync-Token`）
 - **Body**:
 ```json

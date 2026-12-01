@@ -29,16 +29,16 @@ let mockUser: UserProfile = structuredClone(INITIAL_USER_PROFILE);
 let mockPosts: CommunityPost[] = structuredClone(INITIAL_COMMUNITY_POSTS);
 const mockGames: GameDetail[] = structuredClone(INITIAL_GAME_DETAILS);
 let mockStorageConfig: UserStorageConfig = {
-  configured: true,
+  configured: false,
+  consentSaveToServer: false,
   provider: 'bitiful',
   endpoint: 'https://s3.bitiful.net',
   region: 'cn-east-1',
-  bucket: 'my-personal-aw-bucket',
-  accessKeyId: 'AKIA_DEMO_PERSONAL_KEY',
-  hasSecretKey: true,
+  bucket: '',
+  accessKeyId: '',
+  hasSecretKey: false,
   forcePathStyle: false,
-  status: 'VERIFIED',
-  lastTestedAt: '2026-12-01 16:45:00',
+  status: 'UNVERIFIED',
 };
 
 function delay(ms = 160): Promise<void> {
@@ -121,7 +121,19 @@ export async function fetchGameDetail(gameId: string): Promise<GameDetail | null
   if (USE_MOCK) {
     await delay(120);
     const found = mockGames.find((g) => g.id === gameId);
-    return found ? structuredClone(found) : null;
+    if (!found) return null;
+    const cloned = structuredClone(found);
+    // 在本地 Mock 模式下也真实模拟「未托管个人桶 → 私有高光仅客户端可看，已分享至网站桶的可公开查看」
+    cloned.captures = cloned.captures.map((cap, idx) => {
+      const scope = cap.storageScope || (idx === 0 ? 'PLATFORM_PUBLIC' : 'USER_BYOS');
+      const clientOnly = scope === 'USER_BYOS' && !mockStorageConfig.consentSaveToServer;
+      return {
+        ...cap,
+        storageScope: scope,
+        clientOnly,
+      };
+    });
+    return cloned;
   }
   return request<GameDetail>(`/api/games/${encodeURIComponent(gameId)}`);
 }
@@ -399,6 +411,7 @@ export async function fetchUserStorageConfig(): Promise<UserStorageConfig> {
 }
 
 export async function saveUserStorageConfig(payload: {
+  consentSaveToServer: boolean;
   provider: StorageProvider;
   endpoint: string;
   region: string;
@@ -407,10 +420,14 @@ export async function saveUserStorageConfig(payload: {
   secretAccessKey?: string;
   forcePathStyle: boolean;
 }): Promise<UserStorageConfig> {
+  if (!payload.consentSaveToServer) {
+    throw new Error('请先勾选同意将个人桶配置加密保存至服务器');
+  }
   if (USE_MOCK) {
     await delay(180);
     mockStorageConfig = {
       configured: true,
+      consentSaveToServer: true,
       provider: payload.provider,
       endpoint: payload.endpoint.trim(),
       region: payload.region.trim(),
@@ -426,6 +443,28 @@ export async function saveUserStorageConfig(payload: {
   return request<UserStorageConfig>('/api/user/storage-config', {
     method: 'PUT',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function revokeUserStorageConfig(): Promise<UserStorageConfig> {
+  if (USE_MOCK) {
+    await delay(160);
+    mockStorageConfig = {
+      configured: false,
+      consentSaveToServer: false,
+      provider: 'bitiful',
+      endpoint: 'https://s3.bitiful.net',
+      region: 'cn-east-1',
+      bucket: '',
+      accessKeyId: '',
+      hasSecretKey: false,
+      forcePathStyle: false,
+      status: 'UNVERIFIED',
+    };
+    return structuredClone(mockStorageConfig);
+  }
+  return request<UserStorageConfig>('/api/user/storage-config', {
+    method: 'DELETE',
   });
 }
 

@@ -378,46 +378,92 @@ export function GameDetailPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {game.captures.map((cap) => (
-                <div
-                  key={cap.id}
-                  onClick={() => setLightboxMedia(cap)}
-                  className="aw-game-box cursor-pointer"
-                >
-                  <div className="relative aspect-video overflow-hidden bg-aw-sunken">
-                    <img src={cap.previewUrl} alt={cap.achievementTitle} className="h-full w-full object-cover" />
-                    {cap.type === 'clip' && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/25">
-                        <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/40 bg-aw-sunken/80 text-white">
-                          <Play className="ml-0.5 h-5 w-5 fill-current" />
-                        </span>
+              {game.captures.map((cap) =>
+                cap.clientOnly ? (
+                  <div
+                    key={cap.id}
+                    className="aw-game-box overflow-hidden border-aw-border/50"
+                  >
+                    <div className="relative flex aspect-video flex-col items-center justify-center gap-2.5 bg-aw-sunken/90 px-6 text-center">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-aw-border/60 bg-aw-panel text-aw-muted">
+                        <Lock className="h-5 w-5" />
+                      </span>
+                      <div className="space-y-1">
+                        <div className="text-sm font-bold text-aw-text">
+                          个人私有高光 · 仅客户端查看
+                        </div>
+                        <p className="max-w-xs text-[11px] leading-relaxed text-aw-muted">
+                          该{cap.type === 'clip' ? '录屏' : '截图'}存储在您的个人私有桶中。您当前未同意将个人桶配置保存至服务器，请在 PC 客户端浏览，或前往设置开启云端加密托管。
+                        </p>
                       </div>
-                    )}
-                    <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded bg-aw-sunken/85 border border-aw-border/50 px-2 py-0.5 text-[11px] font-medium text-aw-text">
-                      {cap.type === 'clip' ? (
-                        <>
-                          <Film className="h-3 w-3 text-aw-accent" /> MP4 · {cap.durationSec}s
-                        </>
-                      ) : (
-                        <>
-                          <Camera className="h-3 w-3 text-aw-success" /> {cap.hdr ? '4K HDR 原图' : '解锁截图'}
-                        </>
+                      <Link
+                        to="/settings"
+                        className="aw-control mt-1 inline-flex h-8 items-center gap-1.5 px-3 text-[11px] font-medium text-aw-accent"
+                      >
+                        前往设置开启网页查看
+                      </Link>
+                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded border border-aw-border/50 bg-aw-panel/90 px-2 py-0.5 text-[11px] font-medium text-aw-muted">
+                        <Lock className="h-3 w-3" /> 个人桶（未托管）
+                      </span>
+                    </div>
+                    <div className="p-4 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-aw-text">{cap.achievementTitle}</span>
+                        <span className="text-aw-muted tabular-nums">{cap.capturedAt}</span>
+                      </div>
+                      <p className="text-xs text-aw-muted">{cap.note}</p>
+                      <div className="flex items-center justify-between pt-1 text-[11px] text-aw-muted">
+                        <span>{cap.resolution}</span>
+                        <span>{cap.sizeLabel}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    key={cap.id}
+                    onClick={() => setLightboxMedia(cap)}
+                    className="aw-game-box cursor-pointer"
+                  >
+                    <div className="relative aspect-video overflow-hidden bg-aw-sunken">
+                      <img src={cap.previewUrl} alt={cap.achievementTitle} className="h-full w-full object-cover" />
+                      {cap.type === 'clip' && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/25">
+                          <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/40 bg-aw-sunken/80 text-white">
+                            <Play className="ml-0.5 h-5 w-5 fill-current" />
+                          </span>
+                        </div>
                       )}
-                    </span>
-                  </div>
-                  <div className="p-4 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-aw-text">{cap.achievementTitle}</span>
-                      <span className="text-aw-muted tabular-nums">{cap.capturedAt}</span>
+                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded bg-aw-sunken/85 border border-aw-border/50 px-2 py-0.5 text-[11px] font-medium text-aw-text">
+                        {cap.type === 'clip' ? (
+                          <>
+                            <Film className="h-3 w-3 text-aw-accent" /> MP4 · {cap.durationSec}s
+                          </>
+                        ) : (
+                          <>
+                            <Camera className="h-3 w-3 text-aw-success" /> {cap.hdr ? '4K HDR 原图' : '解锁截图'}
+                          </>
+                        )}
+                      </span>
+                      {cap.storageScope && (
+                        <span className="absolute right-3 top-3 rounded border border-aw-border/50 bg-aw-sunken/85 px-2 py-0.5 text-[10px] font-medium text-aw-muted">
+                          {cap.storageScope === 'USER_BYOS' ? '个人私有桶' : '网站共享桶'}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-aw-muted">{cap.note}</p>
-                    <div className="flex items-center justify-between pt-1 text-[11px] text-aw-muted">
-                      <span>{cap.resolution}</span>
-                      <span className="text-aw-accent">{cap.sizeLabel}</span>
+                    <div className="p-4 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-aw-text">{cap.achievementTitle}</span>
+                        <span className="text-aw-muted tabular-nums">{cap.capturedAt}</span>
+                      </div>
+                      <p className="text-xs text-aw-muted">{cap.note}</p>
+                      <div className="flex items-center justify-between pt-1 text-[11px] text-aw-muted">
+                        <span>{cap.resolution}</span>
+                        <span className="text-aw-accent">{cap.sizeLabel}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ),
+              )}
             </div>
           )}
         </section>

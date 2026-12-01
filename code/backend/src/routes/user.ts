@@ -56,6 +56,7 @@ userRouter.get('/storage-config', requireAuth, async (req, res, next) => {
     if (!row) {
       return ok(res, {
         configured: false,
+        consentSaveToServer: false,
         provider: 'bitiful',
         endpoint: 'https://s3.bitiful.net',
         region: 'cn-east-1',
@@ -69,6 +70,7 @@ userRouter.get('/storage-config', requireAuth, async (req, res, next) => {
 
     ok(res, {
       configured: true,
+      consentSaveToServer: true,
       provider: String(row.provider),
       endpoint: String(row.endpoint),
       region: String(row.region),
@@ -84,9 +86,18 @@ userRouter.get('/storage-config', requireAuth, async (req, res, next) => {
   }
 });
 
-/** PUT /api/user/storage-config (AES-256-GCM 加密保存用户 BYOS 存储桶配置) */
+/** PUT /api/user/storage-config (仅在用户明确勾选同意后，AES-256-GCM 加密保存 BYOS 配置) */
 userRouter.put('/storage-config', requireAuth, async (req, res, next) => {
   try {
+    const consentSaveToServer = Boolean(req.body?.consentSaveToServer);
+    if (!consentSaveToServer) {
+      throw new AppError(
+        400,
+        40011,
+        '请先勾选同意将个人桶配置加密保存至服务器；如不愿托管，请保持「仅客户端本地保存」模式',
+      );
+    }
+
     const provider = String(req.body?.provider || 'bitiful');
     const endpoint = String(req.body?.endpoint || '').trim();
     const region = String(req.body?.region || 'cn-east-1').trim();
@@ -143,6 +154,7 @@ userRouter.put('/storage-config', requireAuth, async (req, res, next) => {
 
     ok(res, {
       configured: true,
+      consentSaveToServer: true,
       provider,
       endpoint,
       region,
@@ -152,6 +164,31 @@ userRouter.put('/storage-config', requireAuth, async (req, res, next) => {
       forcePathStyle,
       status: 'UNVERIFIED',
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** DELETE /api/user/storage-config (撤销云端托管授权并物理销毁服务器中保存的个人桶密钥) */
+userRouter.delete('/storage-config', requireAuth, async (req, res, next) => {
+  try {
+    await db.query('DELETE FROM user_storage_configs WHERE user_id = ?', [req.auth!.userId]);
+    ok(
+      res,
+      {
+        configured: false,
+        consentSaveToServer: false,
+        provider: 'bitiful',
+        endpoint: 'https://s3.bitiful.net',
+        region: 'cn-east-1',
+        bucket: '',
+        accessKeyId: '',
+        hasSecretKey: false,
+        forcePathStyle: false,
+        status: 'UNVERIFIED',
+      },
+      '已撤销网页端托管授权，并从服务器物理清除个人存储桶密钥',
+    );
   } catch (err) {
     next(err);
   }

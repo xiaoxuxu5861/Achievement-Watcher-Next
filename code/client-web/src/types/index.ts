@@ -71,6 +71,10 @@ export interface MediaCapture {
   capturedAt: string;
   resolution: string;
   sizeLabel: string;
+  /** USER_BYOS = 存个人私有桶；PLATFORM_PUBLIC = 已公开转存至网站分享桶 */
+  storageScope?: 'USER_BYOS' | 'PLATFORM_PUBLIC';
+  /** 用户未同意将个人桶配置托管至服务器时，私有媒体标记为仅客户端可查看 */
+  clientOnly?: boolean;
   previewUrl: string;
   /** 缤纷云 S4 预签名直链（截图原图或 MP4 短视频流地址） */
   mediaUrl?: string;
@@ -166,6 +170,8 @@ export type StorageProvider =
 
 export interface UserStorageConfig {
   configured: boolean;
+  /** 是否明确同意将个人存储桶配置加密托管到服务器，用于网页端随时预览私有高光 */
+  consentSaveToServer: boolean;
   provider: StorageProvider;
   endpoint: string;
   region: string;
