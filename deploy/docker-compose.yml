@@ -16,7 +16,6 @@ services:
       - --collation-server=utf8mb4_unicode_ci
       - --default-authentication-plugin=mysql_native_password
       - --innodb-buffer-pool-size=1280M
-    # 仅绑定本机回环地址，禁止公网直接扫描 3306
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
@@ -45,9 +44,52 @@ services:
       timeout: 5s
       retries: 5
 
-  # Cloudflare Tunnel：零入站端口暴露，把 api.你的域名 转发到本机后端端口（如 8080）
-  # 在 Cloudflare Zero Trust 控制台配置 Public Hostname:
-  #   Subdomain: api | Domain: 你的域名 | Service: http://host.docker.internal:8080 (或容器名)
+  backend:
+    build:
+      context: ../code/backend
+      dockerfile: Dockerfile
+    container_name: aw-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://awn.99131499.xyz,https://awn-admin.99131499.xyz,http://localhost:5173,http://localhost:5174}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${MYSQL_DATABASE:-achievement_system}
+      DB_USER: ${MYSQL_USER:-aw_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY}
+      CF_TURNSTILE_SECRET_KEY: ${CF_TURNSTILE_SECRET_KEY}
+      S4_ENDPOINT: ${S4_ENDPOINT:-https://s3.bitiful.net}
+      S4_REGION: ${S4_REGION:-cn-east-1}
+      S4_BUCKET: ${S4_BUCKET}
+      S4_ACCESS_KEY_ID: ${S4_ACCESS_KEY_ID}
+      S4_SECRET_ACCESS_KEY: ${S4_SECRET_ACCESS_KEY}
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      MAIL_FROM: ${MAIL_FROM:-AW Next Cloud <noreply@mail.99131499.xyz>}
+      MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-90}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # Cloudflare Tunnel：零入站端口暴露
+  # Cloudflare 控制台 Public Hostname 指向:
+  #   Subdomain: awn-api | Domain: 99131499.xyz | Service: http://aw-backend:8080
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: aw-cloudflared
@@ -56,7 +98,5 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
+      backend:
         condition: service_healthy

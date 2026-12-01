@@ -58,22 +58,30 @@ export function AuthPage() {
   const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'login';
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
 
-  // 表单字段
-  const [username, setUsername] = useState(initialMode === 'login' ? 'nightowl_hunter' : '');
+  // 表单字段（仅本地 Mock 模式预填体验账号，线上真实模式保持空白）
+  const [username, setUsername] = useState(USE_MOCK && initialMode === 'login' ? 'nightowl_hunter' : '');
   const [email, setEmail] = useState('');
   const [emailCode, setEmailCode] = useState('');
   const [nickname, setNickname] = useState('');
-  const [password, setPassword] = useState(initialMode === 'login' ? 'demo123456' : '');
+  const [password, setPassword] = useState(USE_MOCK && initialMode === 'login' ? 'demo123456' : '');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   // 安全防刷状态（配置了真实 Site Key 时必须等待 Turnstile 回调，不预填占位值）
   const [turnstileToken, setTurnstileToken] = useState<string | null>(
     import.meta.env.VITE_TURNSTILE_SITE_KEY ? null : 'local_dev_turnstile_token',
   );
+  const [turnstileKey, setTurnstileKey] = useState(0);
   const [cooldown, setCooldown] = useState(0);
   const [sendingCode, setSendingCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const resetTurnstile = () => {
+    if (import.meta.env.VITE_TURNSTILE_SITE_KEY) {
+      setTurnstileToken(null);
+      setTurnstileKey((k) => k + 1);
+    }
+  };
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -94,13 +102,16 @@ export function AuthPage() {
   const switchMode = (next: 'login' | 'register') => {
     setMode(next);
     setErrorMsg('');
+    resetTurnstile();
     setSearchParams({ mode: next }, { replace: true });
-    if (next === 'login') {
-      if (!username) setUsername('nightowl_hunter');
-      if (!password) setPassword('demo123456');
-    } else {
-      if (username === 'nightowl_hunter') setUsername('');
-      if (password === 'demo123456') setPassword('');
+    if (USE_MOCK) {
+      if (next === 'login') {
+        if (!username) setUsername('nightowl_hunter');
+        if (!password) setPassword('demo123456');
+      } else {
+        if (username === 'nightowl_hunter') setUsername('');
+        if (password === 'demo123456') setPassword('');
+      }
     }
   };
 
@@ -136,6 +147,7 @@ export function AuthPage() {
       const msg = err instanceof Error ? err.message : '发送验证码失败';
       setErrorMsg(msg);
       notify(msg, 'error');
+      resetTurnstile();
     } finally {
       setSendingCode(false);
     }
@@ -145,7 +157,7 @@ export function AuthPage() {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!turnstileToken) {
+    if (mode === 'login' && !turnstileToken) {
       setErrorMsg('请先完成 Cloudflare Turnstile 人机校验');
       return;
     }
@@ -180,7 +192,7 @@ export function AuthPage() {
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        await login(username.trim(), password, turnstileToken);
+        await login(username.trim(), password, turnstileToken || undefined);
         notify('欢迎回来，已进入个人成就库', 'success');
       } else {
         await register({
@@ -189,7 +201,7 @@ export function AuthPage() {
           emailCode: emailCode.trim(),
           nickname: nickname.trim() || username.trim(),
           password,
-          turnstileToken,
+          turnstileToken: turnstileToken || undefined,
         });
         notify('邮箱验证通过，账号注册成功！', 'success');
       }
@@ -198,6 +210,9 @@ export function AuthPage() {
       const msg = err instanceof Error ? err.message : '提交失败，请稍后重试';
       setErrorMsg(msg);
       notify(msg, 'error');
+      if (mode === 'login') {
+        resetTurnstile();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -377,7 +392,7 @@ export function AuthPage() {
           )}
 
           {/* Cloudflare Turnstile 人机校验 */}
-          <TurnstileWidget onTokenChange={setTurnstileToken} />
+          <TurnstileWidget key={turnstileKey} onTokenChange={setTurnstileToken} />
 
           {errorMsg && <p className="text-xs text-aw-danger">{errorMsg}</p>}
 
