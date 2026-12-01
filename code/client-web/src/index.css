@@ -1,0 +1,297 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 1:1 沿用原版 Achievement Watcher Next (app/resources/css/app.css) 的完整设计 Token */
+:root {
+  --shadow-scale: 1;
+  --bg-base: #142236;
+  --bg-glow: #26384c;
+  --bg-panel: #192a40;
+  --bg-panel-translucent: rgba(25, 42, 64, 0.62);
+  --surface: #263b55;
+  --surface-elevated: #2d4561;
+  --surface-sunken: #101d2d;
+  --border: #3e5065;
+  --text: #e7edf6;
+  --text-muted: #94a5ba;
+  --accent: #6c91ff;
+  --accent-soft: rgba(108, 145, 255, 0.16);
+  --success: #5fd49a;
+  --warning: #e5b263;
+  --danger: #ef876c;
+  --trophy-platinum: #7fd3f7;
+  --trophy-gold: #ffd700;
+  --trophy-silver: #d3d8de;
+  --trophy-bronze: #c7713f;
+  --avatar-ring: rgba(231, 237, 246, 0.24);
+}
+
+:root[data-theme='oled'] {
+  --bg-base: #000000;
+  --bg-glow: #0f0f0f;
+  --bg-panel: #060606;
+  --bg-panel-translucent: rgba(6, 6, 6, 0.72);
+  --surface: #141414;
+  --surface-elevated: #1c1c1c;
+  --surface-sunken: #000000;
+  --border: #2b2b2b;
+  --text: #ededed;
+  --text-muted: #a3a3a3;
+  --accent: #a1a1aa;
+  --accent-soft: rgba(212, 212, 216, 0.16);
+}
+
+:root[data-theme='nord'] {
+  --bg-base: #2e3440;
+  --bg-glow: #3b4252;
+  --bg-panel: #242933;
+  --bg-panel-translucent: rgba(36, 41, 51, 0.68);
+  --surface: #3b4252;
+  --surface-elevated: #434c5e;
+  --surface-sunken: #262b35;
+  --border: #4c566a;
+  --text: #eceff4;
+  --text-muted: #a5aec0;
+  --accent: #88c0d0;
+  --accent-soft: rgba(136, 192, 208, 0.18);
+}
+
+:root[data-theme='graphite'] {
+  --bg-base: #1e1e1e;
+  --bg-glow: #2b2b2b;
+  --bg-panel: #181818;
+  --bg-panel-translucent: rgba(24, 24, 24, 0.7);
+  --surface: #2a2a2a;
+  --surface-elevated: #333333;
+  --surface-sunken: #111111;
+  --border: #454545;
+  --text: #e5e5e5;
+  --text-muted: #a8a8a8;
+  --accent: #6fbf73;
+  --accent-soft: rgba(111, 191, 115, 0.18);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    font-family: 'Open Sans', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  }
+
+  body {
+    color: var(--text);
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(ellipse 65% 32% at 50% 0%, var(--bg-glow) 0%, transparent 72%),
+      radial-gradient(circle 480px at 0% 0%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 68%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+  }
+}
+
+@layer components {
+  /* 原版 #game-list 半透明内嵌面板 */
+  .aw-library-panel {
+    background: color-mix(in srgb, var(--bg-panel) 62%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 14%, transparent);
+    border-radius: 12px;
+  }
+
+  /* 原版通用次级面板 */
+  .aw-panel {
+    background: color-mix(in srgb, var(--bg-panel) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 28%, transparent);
+    border-radius: 12px;
+  }
+
+  /* 原版 .game-box 标志性深蓝渐变卡片与投影 */
+  .aw-game-box {
+    position: relative;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--surface) 62%, var(--surface-sunken)) 0%,
+      color-mix(in srgb, var(--surface) 34%, var(--surface-sunken)) 100%
+    );
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--border) 12%, transparent);
+    box-shadow:
+      0 14px 28px rgba(0, 0, 0, 0.22),
+      0 3px 8px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+  }
+
+  .aw-game-box::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+
+  .aw-game-box:hover {
+    transform: translateY(-4px);
+    box-shadow:
+      0 18px 34px rgba(0, 0, 0, 0.34),
+      0 6px 14px rgba(0, 0, 0, 0.28);
+  }
+
+  .aw-game-box:hover::after {
+    opacity: 1;
+  }
+
+  /* 普通内容卡片（社区/统计） */
+  .aw-card {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--surface) 58%, var(--surface-sunken)) 0%,
+      color-mix(in srgb, var(--surface) 38%, var(--surface-sunken)) 100%
+    );
+    border: 1px solid color-mix(in srgb, var(--border) 28%, transparent);
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  }
+
+  .aw-card-hover {
+    transition: transform 160ms ease, border-color 160ms ease;
+  }
+  .aw-card-hover:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  }
+
+  /* 原版工具栏玻璃感控件（height: 34px） */
+  .aw-toolbar-btn {
+    background: color-mix(in srgb, var(--surface) 58%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 34%, transparent);
+    border-radius: 8px;
+    color: var(--text-muted);
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .aw-toolbar-btn:hover {
+    background: color-mix(in srgb, var(--surface) 84%, var(--text) 6%);
+    border-color: color-mix(in srgb, var(--border) 62%, transparent);
+    color: var(--text);
+  }
+
+  /* 原版 .sort.active 的柔和半透明渐变蓝（绝不是刺眼实心色块） */
+  .aw-sort-active {
+    color: var(--text);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 42%, transparent),
+      color-mix(in srgb, var(--accent) 26%, transparent)
+    );
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+
+  .aw-control {
+    background: color-mix(in srgb, var(--surface) 64%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+    border-radius: 8px;
+    color: var(--text);
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .aw-control:hover {
+    background: color-mix(in srgb, var(--surface) 82%, var(--text) 6%);
+    border-color: color-mix(in srgb, var(--border) 72%, transparent);
+  }
+
+  .aw-input {
+    background: color-mix(in srgb, var(--surface-sunken) 70%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 44%, transparent);
+    border-radius: 8px;
+    color: var(--text);
+  }
+
+  .aw-input:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--accent) 75%, transparent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  /* 原版 #user-info 统计药丸 */
+  .aw-stat-chip {
+    background: color-mix(in srgb, var(--surface) 44%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 24%, transparent);
+    border-radius: 999px;
+  }
+
+  /* 原版进度条：平直深轨 + 纯净 accent 填充 */
+  .aw-progress-track {
+    background: color-mix(in srgb, var(--border) 26%, transparent);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .aw-progress-fill {
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* 原版单行三栏顶部布局（>=1280px 严格同排底对齐，窄屏自动折两行） */
+.aw-home-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'search profile sort';
+  align-items: end;
+  column-gap: 16px;
+}
+
+@media (max-width: 1180px) {
+  .aw-home-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'profile profile'
+      'search sort';
+    row-gap: 12px;
+  }
+}
+
+@media (max-width: 680px) {
+  .aw-home-header {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'profile'
+      'search'
+      'sort';
+    row-gap: 10px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.status-dot-green {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--success);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--success) 70%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border) 32%, transparent);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+  background-clip: padding-box;
+}

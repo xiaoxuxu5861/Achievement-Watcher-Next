@@ -1,0 +1,158 @@
+export type Platform =
+  | 'Steam'
+  | 'PlayStation'
+  | 'Xbox'
+  | 'GOG'
+  | 'Epic'
+  | 'Ubisoft'
+  | 'EA'
+  | 'Emulator';
+
+export type TrophyTier = 'platinum' | 'gold' | 'silver' | 'bronze';
+
+export type GameStatus = 'completed' | 'in_progress' | 'unplayed';
+
+export interface TrophyCounts {
+  platinum: number;
+  gold: number;
+  silver: number;
+  bronze: number;
+}
+
+export interface TrendPoint {
+  month: string;
+  hours: number;
+  unlocks: number;
+  completionRate: number;
+}
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  nickname: string;
+  title: string;
+  avatarText: string;
+  level: number;
+  xpPercent: number;
+  bio: string;
+  totalGames: number;
+  completedGames: number;
+  totalHours: number;
+  avgCompletionRate: number;
+  trophies: TrophyCounts;
+  syncToken: string;
+  lastSyncAt: string;
+  connectedPlatforms: Platform[];
+  monthlyTrend: TrendPoint[];
+}
+
+export interface AchievementItem {
+  id: string;
+  gameId: string;
+  title: string;
+  description: string;
+  tier: TrophyTier;
+  rarity: number; // 全球解锁率百分比，例如 4.2 表示 4.2%
+  unlocked: boolean;
+  unlockedAt?: string;
+  hidden?: boolean;
+  hasCapture?: boolean;
+  progressCurrent?: number;
+  progressTarget?: number;
+}
+
+export interface MediaCapture {
+  id: string;
+  gameId: string;
+  achievementTitle: string;
+  type: 'screenshot' | 'clip';
+  hdr?: boolean;
+  durationSec?: number;
+  capturedAt: string;
+  resolution: string;
+  sizeLabel: string;
+  previewUrl: string;
+  /** 缤纷云 S4 预签名直链（截图原图或 MP4 短视频流地址） */
+  mediaUrl?: string;
+  accentFrom: string;
+  accentTo: string;
+  note: string;
+}
+
+export interface GuideItem {
+  id: string;
+  gameId: string;
+  title: string;
+  author: string;
+  difficulty: '新手友好' | '进阶技巧' | '硬核全收集';
+  updatedAt: string;
+  likes: number;
+  summary: string;
+  steps: string[];
+}
+
+export interface GameItem {
+  id: string;
+  title: string;
+  englishTitle: string;
+  platform: Platform;
+  genre: string;
+  releaseYear: number;
+  playtimeHours: number;
+  unlockedCount: number;
+  totalCount: number;
+  completionRate: number;
+  status: GameStatus;
+  hasPlatinum: boolean;
+  lastPlayedAt: string;
+  coverUrl: string;
+  fallbackCoverUrl?: string;
+  bannerUrl: string;
+  accentColor: string;
+  trophies: TrophyCounts;
+}
+
+export interface GameDetail extends GameItem {
+  description: string;
+  achievements: AchievementItem[];
+  captures: MediaCapture[];
+  guides: GuideItem[];
+}
+
+export type PostTag = '白金晒单' | '高难攻略' | '高光时刻' | '心得交流';
+
+export interface CommunityComment {
+  id: string;
+  author: string;
+  avatarText: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface CommunityPost {
+  id: string;
+  author: string;
+  authorTitle: string;
+  avatarText: string;
+  tag: PostTag;
+  gameId: string;
+  gameTitle: string;
+  platform: Platform;
+  achievementBadge?: {
+    title: string;
+    tier: TrophyTier;
+    rarity: number;
+  };
+  content: string;
+  mediaPreviewUrl?: string;
+  mediaType?: 'screenshot' | 'clip';
+  createdAt: string;
+  likes: number;
+  likedByMe: boolean;
+  comments: CommunityComment[];
+}
+
+export interface AuthSession {
+  token: string;
+  user: UserProfile;
+}

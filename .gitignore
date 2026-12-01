@@ -70,3 +70,15 @@ playnite/obj/
 playnite/build/
 playnite/Tests/bin/
 playnite/Tests/obj/
+
+# Course project additions (code/ & deploy/)
+code/**/node_modules/
+code/**/dist/
+code/**/.env
+code/**/.env.local
+code/**/.env.*.local
+deploy/node_modules/
+deploy/**/node_modules/
+deploy/.env
+deploy/mysql-data/
+deploy/redis-data/

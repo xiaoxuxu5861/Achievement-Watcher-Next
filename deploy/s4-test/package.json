@@ -1,0 +1,14 @@
+{
+  "name": "aw-next-s4-test",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bitiful S4 private bucket presigned PUT/GET connectivity check",
+  "scripts": {
+    "test": "node test-s4.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.758.0",
+    "@aws-sdk/s3-request-presigner": "^3.758.0"
+  }
+}
